@@ -74,7 +74,7 @@ pub async fn get(State(state): State<AppState>, headers: HeaderMap) -> Result<Re
     .fetch_all(&state.db)
     .await?;
     let (open_incidents, maintenance): (i64, i64) = sqlx::query_as(
-        "SELECT (SELECT COUNT(*) FROM incidents WHERE status <> 'resolved'), (SELECT COUNT(*) FROM maintenance WHERE status = 'in_progress')",
+        "SELECT (SELECT COUNT(*) FROM incidents WHERE status <> 'resolved'), (SELECT COUNT(*) FROM maintenance WHERE status <> 'cancelled' AND now() >= scheduled_start AND now() < scheduled_end)",
     )
     .fetch_one(&state.db)
     .await?;

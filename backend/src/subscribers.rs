@@ -191,7 +191,7 @@ pub fn labels(picked: &Option<Vec<String>>, choices: &[Choice]) -> Option<Vec<St
 /// Removes subscriptions that were never confirmed.
 pub async fn cleanup(db: &PgPool) -> anyhow::Result<u64> {
     let result = sqlx::query(
-        "DELETE FROM subscribers WHERE confirmed_at IS NULL AND created_at < now() - make_interval(days => $1)",
+        "DELETE FROM subscribers WHERE confirmed_at IS NULL AND COALESCE(pending_at, created_at) < now() - make_interval(days => $1)",
     )
     .bind(CONFIRM_DAYS)
     .execute(db)

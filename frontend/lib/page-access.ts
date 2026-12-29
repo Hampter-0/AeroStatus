@@ -15,8 +15,19 @@ export function pageCookie(slug: string | null | undefined): string {
 }
 
 export function safeNext(next: string | null | undefined, base: string): string {
-  if (!next || !next.startsWith('/') || next.startsWith('//') || next.startsWith('/\\')) {
-    return base || '/'
+  const home = base || '/'
+  if (!next || !next.startsWith('/')) {
+    return home
   }
-  return next
+  // Browsers drop tabs and read a backslash as a slash, so let the parser say where it really goes.
+  const origin = 'http://page.invalid'
+  try {
+    const target = new URL(next, origin)
+    if (target.origin !== origin || target.pathname.startsWith('//')) {
+      return home
+    }
+    return target.pathname + target.search + target.hash
+  } catch {
+    return home
+  }
 }

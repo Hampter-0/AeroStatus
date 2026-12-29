@@ -175,14 +175,11 @@ async fn count_failure(state: &AppState, key: &str) -> i64 {
     result.unwrap_or(0)
 }
 
-async fn failures(state: &AppState, key: &str) -> i64 {
-    let result: anyhow::Result<i64> = async {
-        let mut conn = state.redis.get().await?;
-        let count: Option<i64> = conn.get(key).await?;
-        Ok(count.unwrap_or(0))
+/// A right password doesn't count as a try.
+async fn take_back(state: &AppState, key: &str) {
+    if let Ok(mut conn) = state.redis.get().await {
+        let _: Result<i64, _> = conn.decr(key, 1).await;
     }
-    .await;
-    result.unwrap_or(0)
 }
 
 /// Checks the shared password and hands back the cookie value.
@@ -194,21 +191,23 @@ pub async fn unlock(
 ) -> Result<Json<Unlocked>, ApiError> {
     let ip = login_guard::client_ip(&headers);
     let limit_key = format!("page_access:{}", login_guard::limit_address(&ip));
-    if failures(&state, &limit_key).await >= MAX_FAILURES {
+    let Some((hash, key)) = secrets(&state.db, &scope).await else {
+        return Err(ApiError::NotFound);
+    };
+    // Counted before the slow password check, so many tries at the same time
+    // can't slip past the limit.
+    if count_failure(&state, &limit_key).await > MAX_FAILURES {
         return Err(ApiError::TooManyRequests(
             "Too many wrong passwords. Try again in 15 minutes.".into(),
         ));
     }
-    let Some((hash, key)) = secrets(&state.db, &scope).await else {
-        return Err(ApiError::NotFound);
-    };
     if body.password.is_empty()
         || body.password.len() > 1000
         || !verify_password(body.password, hash).await
     {
-        count_failure(&state, &limit_key).await;
         return Err(ApiError::Unauthorized);
     }
+    take_back(&state, &limit_key).await;
     Ok(Json(Unlocked { token: sign(&key) }))
 }
 

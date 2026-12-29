@@ -17,9 +17,11 @@ use crate::notifications::{self, Event};
 const IN_A_ROW: i32 = 3;
 /// How far below the limit counts as over with it, in percent or degrees.
 const MARGIN: f64 = 2.0;
-/// Two readings closer together say little, and further apart the average
-/// hides everything in between.
-const COUNTER_SECONDS: std::ops::RangeInclusive<f64> = 5.0..=3600.0;
+/// Two readings closer together than this say little.
+const MIN_COUNTER_SECONDS: f64 = 5.0;
+/// Further apart the average hides everything in between, unless the service
+/// is checked that rarely.
+const MAX_COUNTER_SECONDS: f64 = 3600.0;
 /// 5 minute figures cover the day and week graphs, hourly ones the rest.
 const DETAIL_DAYS: i32 = 8;
 const HOURLY_DAYS: i32 = 370;
@@ -36,6 +38,7 @@ struct State {
     disk_limit: Option<i32>,
     temperature_limit: Option<i32>,
     in_maintenance: bool,
+    check_interval_seconds: i32,
 }
 
 /// One figure in the graphs.
@@ -99,8 +102,10 @@ async fn save(db: &PgPool, id: &str, reading: &Reading) -> anyhow::Result<Vec<Ev
         r#"
         SELECT s.name, st.read_at, st.counters, st.figures, st.streaks,
                s.cpu_limit, s.memory_limit, s.disk_limit, s.temperature_limit,
+               s.check_interval_seconds,
                EXISTS (
-                   SELECT 1 FROM maintenance m WHERE s.id = ANY(m.affected_services) AND m.status = 'in_progress'
+                   SELECT 1 FROM maintenance m WHERE s.id = ANY(m.affected_services) AND m.status <> 'cancelled'
+                      AND now() >= m.scheduled_start AND now() < m.scheduled_end
                ) AS in_maintenance
         FROM server_state st JOIN services s ON s.id = st.service_id
         WHERE st.service_id = $1
@@ -117,7 +122,7 @@ async fn save(db: &PgPool, id: &str, reading: &Reading) -> anyhow::Result<Vec<Ev
     let mut counted_at = now;
     if let (Some(at), Some(before)) = (state.read_at, &state.counters) {
         let seconds = (now - at).num_milliseconds() as f64 / 1000.0;
-        if seconds < *COUNTER_SECONDS.start() {
+        if seconds < MIN_COUNTER_SECONDS {
             // Too soon to say anything, so the next reading still counts
             // from the earlier one.
             counters = before.0;
@@ -127,7 +132,7 @@ async fn save(db: &PgPool, id: &str, reading: &Reading) -> anyhow::Result<Vec<Ev
                 figures.received = last.received;
                 figures.sent = last.sent;
             }
-        } else if seconds <= *COUNTER_SECONDS.end() {
+        } else if seconds <= max_counter_seconds(state.check_interval_seconds) {
             use_counters(&mut figures, &before.0, &counters, seconds);
         }
     }
@@ -246,6 +251,12 @@ pub async fn start_over(tx: &mut Transaction<'_, Postgres>, id: &str) -> sqlx::R
     .execute(&mut **tx)
     .await?;
     Ok(())
+}
+
+/// Room for late and missed checks, the same as before the status page says
+/// that a figure is too old.
+fn max_counter_seconds(interval: i32) -> f64 {
+    MAX_COUNTER_SECONDS.max(f64::from(interval) * 3.0 + 120.0)
 }
 
 /// Turns the counters of two readings into a percentage and speeds. A counter
@@ -493,6 +504,14 @@ mod tests {
         );
         drive.value = 0.0;
         assert!(next_streak(&drive, 1) <= -needed("drive_health"));
+    }
+
+    #[test]
+    fn slow_checks_still_get_figures() {
+        assert_eq!(max_counter_seconds(60), 3600.0);
+        // An hourly check that runs a moment late, or misses one.
+        assert!(max_counter_seconds(3600) > 7300.0);
+        assert!(max_counter_seconds(86400) > 86400.0);
     }
 
     #[test]

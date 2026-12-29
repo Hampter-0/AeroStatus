@@ -53,7 +53,7 @@ pub async fn day_status(
                 m.response_time,
                 m.checked_at,
                 LEAD(m.checked_at) OVER (ORDER BY m.checked_at) AS next_at,
-                s.check_interval_seconds
+                CASE WHEN s.check_type <> 'alert' THEN s.check_interval_seconds END AS longest
             FROM metrics m
             JOIN services s ON s.id = m.service_id
             WHERE m.service_id = $1
@@ -65,9 +65,10 @@ pub async fn day_status(
             SUM(CASE WHEN status = 'offline' THEN 1 ELSE 0 END) AS offline_checks,
             -- An offline check counts until the next check, at most one interval,
             -- so an extra "check now" doesn't add a whole interval of downtime.
+            -- An alert webhook is down until the alert is resolved.
             SUM(CASE WHEN status = 'offline' THEN LEAST(
                 EXTRACT(EPOCH FROM (COALESCE(next_at, LEAST(now(), $3)) - checked_at)),
-                check_interval_seconds
+                longest
             ) ELSE 0 END)::bigint AS downtime_seconds,
             AVG(response_time) FILTER (WHERE status = 'online')::float8 AS avg_response_ms
         FROM checks
@@ -123,8 +124,13 @@ pub async fn rollup_day(
 
     for (service_id,) in service_ids {
         if let Some(rollup) = day_status(db, &service_id, date, tz).await? {
-            set_daily_status(redis, &service_id, &date_text, &rollup.to_redis_value()).await?;
             save_day(db, &service_id, date, &rollup).await?;
+            // Redis only makes it faster, so the other days go on without it.
+            if let Err(e) =
+                set_daily_status(redis, &service_id, &date_text, &rollup.to_redis_value()).await
+            {
+                tracing::warn!("Could not cache the uptime of {service_id}: {e}");
+            }
         }
     }
 

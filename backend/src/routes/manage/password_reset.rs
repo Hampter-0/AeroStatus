@@ -58,12 +58,6 @@ fn hash_token(token: &str) -> String {
     crate::auth::hash_token(token.trim())
 }
 
-fn new_token() -> String {
-    let mut bytes = [0u8; 32];
-    rand::fill(&mut bytes[..]);
-    hex::encode(bytes)
-}
-
 /// Counts requests per IP. Over the limit the request is refused; if Redis is
 /// down, requests keep working.
 async fn check_ip_limit(state: &AppState, ip: &str) -> Result<(), ApiError> {
@@ -192,7 +186,7 @@ async fn make_and_send(
     if !may_email(state, user_id).await {
         return Ok(());
     }
-    let token = new_token();
+    let token = crate::subscribers::new_token();
     let mut tx = state.db.begin().await?;
     // Only the newest link works.
     sqlx::query(

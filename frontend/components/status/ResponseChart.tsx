@@ -68,16 +68,27 @@ export default function ResponseChart({
 }) {
   const base = usePageBase()
   const [data, setData] = useState<ResponseTimes>(initial)
+  const [seen, setSeen] = useState(initial)
   const [range, setRange] = useState(initial.range)
   const [service, setService] = useState('')
   const [loading, setLoading] = useState(false)
   const [hover, setHover] = useState<number | null>(null)
 
+  // A live refresh brings new figures for what the page first showed.
+  if (initial !== seen) {
+    setSeen(initial)
+    if (range === initial.range && service === '') {
+      setData(initial)
+    }
+  }
+
   function load(nextRange: string, nextService: string) {
     setLoading(true)
-    let request = publicLoad(base, nextRange, nextService)
+    let request: Promise<ResponseTimes | null>
     if (loader) {
       request = loader(nextRange, nextService)
+    } else {
+      request = publicLoad(base, nextRange, nextService)
     }
     request
       .then(function (result: ResponseTimes | null) {

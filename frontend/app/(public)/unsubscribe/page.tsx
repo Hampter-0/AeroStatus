@@ -5,27 +5,35 @@ export const metadata = {
   robots: { index: false },
 }
 
-async function lookup(token: string): Promise<string | null> {
+interface Found {
+  email: string | null
+  failed: boolean
+}
+
+async function lookup(token: string): Promise<Found> {
   try {
     const res = await fetch(process.env.API_URL + '/api/unsubscribe/' + encodeURIComponent(token), { cache: 'no-store' })
     if (!res.ok) {
-      return null
+      return { email: null, failed: res.status >= 500 || res.status === 429 }
     }
     const body = await res.json()
-    return body.email
+    return { email: body.email, failed: false }
   } catch {
-    return null
+    return { email: null, failed: true }
   }
 }
 
 export default async function UnsubscribePage({ searchParams }: { searchParams: Promise<{ token?: string }> }) {
   const { token } = await searchParams
-  let email: string | null = null
+  let found: Found = { email: null, failed: false }
   if (token) {
-    email = await lookup(token)
+    found = await lookup(token)
   }
-  if (!token || !email) {
+  if (found.failed) {
+    return <LinkGoneCard title="That didn't work" message="Your updates are still on. Open the link from the email again in a few minutes." />
+  }
+  if (!token || !found.email) {
     return <LinkGoneCard title="Updates already stopped" message="You get no more updates at this address." />
   }
-  return <UnsubscribeCard token={token} email={email} />
+  return <UnsubscribeCard token={token} email={found.email} />
 }

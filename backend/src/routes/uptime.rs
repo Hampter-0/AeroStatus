@@ -227,7 +227,12 @@ async fn day_history(
     .bind(last_day)
     .fetch_all(&state.db)
     .await?;
-    let mut statuses = get_daily_statuses(&state.redis, service_id, &date_texts).await?;
+    let mut statuses = get_daily_statuses(&state.redis, service_id, &date_texts)
+        .await
+        .unwrap_or_else(|e| {
+            tracing::warn!("Could not read the cached uptime of {service_id}: {e}");
+            vec![None; dates.len()]
+        });
     for (i, date) in dates.iter().enumerate() {
         if let Some((_, status, minutes, avg)) = saved.iter().find(|row| row.0 == *date) {
             let avg = avg.map(|ms| ms.to_string()).unwrap_or_default();
@@ -578,15 +583,15 @@ pub async fn summary(
 ) -> Result<Json<HashMap<String, Uptime>>, ApiError> {
     use deadpool_redis::redis::AsyncCommands;
     let key = format!("{SUMMARY_KEY}:{}", scope.cache_key());
-    let mut conn = state.redis.get().await.ok();
-    if let Some(conn) = conn.as_mut() {
+    // The connection goes back to the pool before the query runs.
+    if let Ok(mut conn) = state.redis.get().await {
         let cached: Option<String> = conn.get(&key).await.unwrap_or(None);
         if let Some(map) = cached.and_then(|text| serde_json::from_str(&text).ok()) {
             return Ok(Json(map));
         }
     }
     let map = uptimes(&state.db, &scope, None).await?;
-    if let (Some(conn), Ok(text)) = (conn.as_mut(), serde_json::to_string(&map)) {
+    if let (Ok(mut conn), Ok(text)) = (state.redis.get().await, serde_json::to_string(&map)) {
         let _: Result<(), _> = conn.set_ex(&key, text, SUMMARY_SECONDS).await;
     }
     Ok(Json(map))

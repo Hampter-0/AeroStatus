@@ -128,7 +128,7 @@ export default function ServerOverview({ service, initial, timezone }: { service
     cores = figures.cores + ' cores'
   }
   let cpuText = '–'
-  let cpuNote = 'known after the second check'
+  let cpuNote = 'known after the next check'
   if (figures.cpu !== null) {
     cpuText = percentLabel(figures.cpu)
     cpuNote = cores
@@ -156,7 +156,7 @@ export default function ServerOverview({ service, initial, timezone }: { service
     }
   }
   let networkText = '–'
-  let networkNote = 'known after the second check'
+  let networkNote = 'known after the next check'
   if (figures.received !== null && figures.sent !== null) {
     networkText = speedLabel(figures.received)
     networkNote = 'received, ' + speedLabel(figures.sent) + ' sent'

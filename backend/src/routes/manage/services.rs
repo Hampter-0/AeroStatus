@@ -899,39 +899,64 @@ pub(super) fn new_push_token() -> String {
     hex::encode(bytes)
 }
 
-/// When a saved password or token may stay. One that was given for another
-/// kind of check is never sent to the new address. $2 is the new type.
-const KEEPS_SECRET: &str =
-    "(check_type = $2 OR (check_type IN ('http', 'websocket') AND $2 IN ('http', 'websocket')))";
+/// The host and port of an address, without its scheme and path.
+fn address_host(url: &str) -> &str {
+    let rest = url.split_once("://").map(|(_, rest)| rest).unwrap_or(url);
+    rest.split(['/', '?', '#', '\\']).next().unwrap_or("")
+}
 
-/// A bearer token is needed, so one must be saved already or come with the
-/// form.
+/// Whether a check still goes to the same place, so a saved password or token
+/// may stay. The Steam key goes to Steam itself, whatever the game server is.
+fn same_target(
+    check_type: &str,
+    before: (&str, Option<&str>),
+    after: (&str, Option<&str>),
+) -> bool {
+    check_type == "steam"
+        || (address_host(before.0).eq_ignore_ascii_case(address_host(after.0))
+            && before.1 == after.1)
+}
+
+/// Whether the saved password or token stays. One that was given for another
+/// kind of check, or for another server, is never sent to the new address. A
+/// bearer token is needed, so then one must be saved or come with the form.
 async fn check_secret(
     db: &PgPool,
     service: &CleanService,
     id: Option<&str>,
-) -> Result<(), ApiError> {
-    // Without a community the usual one is used, "public".
-    let optional = service.check_type == "snmp";
-    if service.auth_type != "bearer" || service.auth_secret.is_some() || optional {
-        return Ok(());
+) -> Result<bool, ApiError> {
+    if service.auth_type == "none" || service.auth_secret.is_some() {
+        return Ok(false);
     }
-    let saved = match id {
-        Some(id) => {
-            let query = format!(
-                "SELECT auth_secret IS NOT NULL AND {KEEPS_SECRET} FROM services WHERE id = $1"
-            );
-            sqlx::query_scalar(sqlx::AssertSqlSafe(query))
-                .bind(id)
-                .bind(&service.check_type)
-                .fetch_optional(db)
-                .await?
-                .unwrap_or(false)
+    let mut saved: Option<(String, String, Option<String>)> = None;
+    if let Some(id) = id {
+        saved = sqlx::query_as(
+            "SELECT check_type, url, http_proxy FROM services WHERE id = $1 AND auth_secret IS NOT NULL",
+        )
+        .bind(id)
+        .fetch_optional(db)
+        .await?;
+    }
+    if let Some((check_type, url, proxy)) = saved {
+        let web = ["http", "websocket"];
+        let same_kind = check_type == service.check_type
+            || (web.contains(&check_type.as_str()) && web.contains(&service.check_type.as_str()));
+        if same_kind {
+            if same_target(
+                &service.check_type,
+                (&url, proxy.as_deref()),
+                (&service.url, service.http_proxy.as_deref()),
+            ) {
+                return Ok(true);
+            }
+            return Err(ApiError::BadRequest(
+                "The address or proxy changed, so enter the password or token again".into(),
+            ));
         }
-        None => false,
-    };
-    if saved {
-        return Ok(());
+    }
+    // Without a community the usual one is used, "public".
+    if service.auth_type != "bearer" || service.check_type == "snmp" {
+        return Ok(false);
     }
     let text = match service.check_type.as_str() {
         "radius" => "Enter the shared secret",
@@ -1235,7 +1260,7 @@ pub async fn update(
     let service = clean_service(body)?;
     check_group(&state.db, &group_id).await?;
     check_docker_host(&state.db, service.docker_host_id).await?;
-    check_secret(&state.db, &service, Some(&id)).await?;
+    let keeps_secret = check_secret(&state.db, &service, Some(&id)).await?;
     check_client_key(&state.db, &service, Some(&id)).await?;
     let name = service.name.clone();
     let before = activity::snapshot(&state.db, "services", &id).await;
@@ -1244,14 +1269,13 @@ pub async fn update(
     // A new address or type means the stored certificate date may be wrong,
     // so it is read again on the next check.
     let mut tx = state.db.begin().await?;
-    let query = format!(
-        r#"
+    let query = r#"
         UPDATE services
         SET name = $1, check_type = $2, url = $3, group_id = $4, expected_status = $5, keyword = $6,
             keyword_absent = $7, dns_record_type = $8, dns_expected = $9, cert_warn_days = $10,
             check_interval_seconds = $11, docker_host_id = $13, slow_above_ms = $14,
             http_method = $15, http_headers = $16, http_body = $17, auth_type = $18, auth_username = $19,
-            auth_secret = CASE WHEN $18 = 'none' THEN NULL ELSE COALESCE($20, CASE WHEN {KEEPS_SECRET} THEN auth_secret END) END,
+            auth_secret = CASE WHEN $18 = 'none' THEN NULL ELSE COALESCE($20, CASE WHEN $46 THEN auth_secret END) END,
             ignore_tls = $21, timeout_seconds = $22, max_redirects = $23, upside_down = $24,
             down_after_checks = $25, retry_interval_seconds = $26,
             json_path = $27, json_expected = $28, http_proxy = $29, client_cert = $30,
@@ -1273,15 +1297,14 @@ pub async fn update(
             cert_expires_at = CASE WHEN url = $3 AND check_type = $2 THEN cert_expires_at END,
             cert_warned_for = CASE WHEN url = $3 AND check_type = $2 THEN cert_warned_for END
         WHERE id = $12
-        "#
-    );
+        "#;
     let moved: bool =
         sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM services WHERE id = $1 AND url <> $2)")
             .bind(&id)
             .bind(&service.url)
             .fetch_one(&mut *tx)
             .await?;
-    let updated = sqlx::query(sqlx::AssertSqlSafe(query))
+    let updated = sqlx::query(query)
         .bind(&service.name)
         .bind(&service.check_type)
         .bind(&service.url)
@@ -1327,6 +1350,7 @@ pub async fn update(
         .bind(service.temperature_limit)
         .bind(&service.extra_exporters)
         .bind(&service.public_figures)
+        .bind(keeps_secret)
         .execute(&mut *tx)
         .await?
         .rows_affected();
@@ -1792,4 +1816,44 @@ pub(super) async fn save_order(db: &PgPool, table: &str, ids: Vec<String>) -> Re
         .execute(db)
         .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::same_target;
+
+    #[test]
+    fn secrets_stay_with_their_server() {
+        let before = ("https://api.example.com/health", None);
+        assert!(same_target(
+            "http",
+            before,
+            ("http://API.example.com/other", None)
+        ));
+        assert!(!same_target(
+            "http",
+            before,
+            ("https://evil.example/health", None)
+        ));
+        assert!(!same_target(
+            "http",
+            before,
+            ("https://api.example.com@evil.example/", None)
+        ));
+        assert!(!same_target(
+            "http",
+            before,
+            ("https://api.example.com:8443/health", None)
+        ));
+        assert!(!same_target(
+            "http",
+            before,
+            (before.0, Some("http://proxy:3128"))
+        ));
+        assert!(same_target(
+            "steam",
+            ("a.example:27015", None),
+            ("b.example:27015", None)
+        ));
+    }
 }

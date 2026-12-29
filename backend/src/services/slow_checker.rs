@@ -86,7 +86,8 @@ pub async fn run(db: &PgPool, only: Option<&str>) -> anyhow::Result<()> {
         r#"
         SELECT s.id, s.slow_since, s.slow_above_ms, r.times, r.statuses,
             EXISTS (
-                SELECT 1 FROM maintenance m WHERE s.id = ANY(m.affected_services) AND m.status = 'in_progress'
+                SELECT 1 FROM maintenance m WHERE s.id = ANY(m.affected_services) AND m.status <> 'cancelled'
+                      AND now() >= m.scheduled_start AND now() < m.scheduled_end
             ) AS in_maintenance
         FROM services s
         CROSS JOIN LATERAL (

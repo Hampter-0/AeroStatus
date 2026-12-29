@@ -5,7 +5,7 @@
 # AeroStatus
 
 [![Rust](https://img.shields.io/badge/Rust-1.80%2B-000000?logo=rust&logoColor=white)](https://www.rust-lang.org/)
-[![Axum](https://img.shields.io/badge/Axum-0.7-6E4A7E)](https://github.com/tokio-rs/axum)
+[![Axum](https://img.shields.io/badge/Axum-0.8-6E4A7E)](https://github.com/tokio-rs/axum)
 [![Next.js](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white)](https://nextjs.org/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%2B-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![Redis](https://img.shields.io/badge/Redis-7-DC382D?logo=redis&logoColor=white)](https://redis.io/)
@@ -40,7 +40,7 @@ Runs with Docker Compose next to Postgres and Redis. You set it up in the browse
 - Light and dark mode, visitor-chosen timezone
 - Three themes with your own colours and a live preview, and code themes with your own CSS, HTML and JavaScript
 - Public JSON status API and SVG status badges
-- Notifications by Discord, Slack, your own webhook and email when a service goes down or comes back, and for incidents and maintenance, with your own wording per message
+- Notifications by Discord, Slack, Telegram, Teams, ntfy, Gotify, Pushover, Matrix, Signal, PagerDuty, your own webhook and email when a service goes down or comes back, and for incidents and maintenance, with your own wording per message
 - Security emails when someone changes their password, email address, passkeys or two-factor sign-in
 - Link previews for Discord, Slack and social media that show the live status, incident or maintenance
 - Rust backend (Axum, Postgres, Redis) and a Next.js frontend
@@ -123,6 +123,16 @@ docker compose up -d
 ```
 
 Open `http://your-server:3000/manage` and follow the setup. It asks for a one-time code from the logs (`docker compose logs backend`), so nobody else can claim your install. HTTPS takes two lines in `.env`, see [reverse proxy and HTTPS](https://aerostatus.nl/docs/guide/reverse-proxy).
+
+## Stable in 1.x
+
+From 1.0 on, an update within 1.x never breaks your install:
+
+- **Your data comes along.** You can go from any older version straight to the newest one, with a backup before the database changes.
+- **The API stays.** The status API, metrics, badges, push URLs and the webhook only get new fields.
+- **Your settings stay.** Lines in `.env` and an older `docker-compose.yml` keep working. So do the names from before 0.48.0, when this was called AeroStat. Those go away in 2.0.
+
+Something that has to break waits for 2.0. A security fix is the only exception. More in [Updating](https://aerostatus.nl/docs/guide/updating#what-stays-the-same-in-1-x).
 
 ## Documentation
 

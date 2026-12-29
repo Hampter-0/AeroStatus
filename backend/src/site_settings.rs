@@ -102,7 +102,7 @@ pub const COLOR_TOKENS: [&str; 16] = [
 pub fn theme_accent(theme: &str) -> &'static str {
     match theme {
         "nord" => "#5e81ac",
-        "hampternom" => "#7c3aed",
+        "hampternom" => "#5b63d3",
         _ => "#1678c2",
     }
 }
@@ -170,6 +170,8 @@ pub fn permission_for(key: &str) -> &'static str {
         | BLOCK_PRIVATE_CHECKS
         | SLOW_CHECKS
         | SLOW_WINDOW => "settings.monitoring",
+        // Loads a script on the status page, so it needs the same trust.
+        ANALYTICS_PROVIDER | ANALYTICS_ID | ANALYTICS_URL => "settings.code",
         BACKUP_SCHEDULE | BACKUP_KEEP | BACKUP_BEFORE_UPDATE => "system.backups",
         _ => "settings.general",
     }

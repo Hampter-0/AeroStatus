@@ -67,7 +67,7 @@ pub fn spawn_all(pool: PgPool) {
 /// MAX_WAIT.
 async fn until_next_due(pool: &PgPool) -> Duration {
     let next: Result<Option<f64>, sqlx::Error> = sqlx::query_scalar(
-        "SELECT EXTRACT(EPOCH FROM MIN(next_check_at) - now())::float8 FROM services WHERE paused_at IS NULL",
+        "SELECT EXTRACT(EPOCH FROM MIN(next_check_at) - now())::float8 FROM services WHERE paused_at IS NULL AND check_type <> 'alert'",
     )
     .fetch_one(pool)
     .await;

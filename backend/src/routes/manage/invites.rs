@@ -262,21 +262,16 @@ async fn send_invite(db: &PgPool, to: &str, inviter: &str, link: &str) -> anyhow
     body.push_str(&brand.button(link, ACCEPT_BUTTON));
     body.push_str(&crate::email_layout::note(&note));
     let html = brand.page(&body);
-    crate::notifications::send_logged_email(
-        db,
-        "invite",
-        &mail.subject,
-        mailer::Email {
-            to: to.to_string(),
-            subject: format!("[{site}] {}", mail.subject),
-            html,
-            text,
-            site_name: site,
-            unsubscribe: None,
-        },
-    )
-    .await;
-    Ok(())
+    // Not in the delivery log: whoever has the link can make the account.
+    mailer::send(mailer::Email {
+        to: to.to_string(),
+        subject: format!("[{site}] {}", mail.subject),
+        html,
+        text,
+        site_name: site,
+        unsubscribe: None,
+    })
+    .await
 }
 
 pub const ACCEPT_BUTTON: &str = "Create your account";

@@ -99,6 +99,12 @@ const PAGERDUTY: [FieldSpec; 1] = [field_spec(
     Check::Text,
 )];
 
+/// Whether a field is the server a channel sends to. A secret URL is a key of
+/// its own and doesn't count.
+pub fn is_address(spec: &FieldSpec) -> bool {
+    !spec.secret && matches!(spec.check, Check::Url)
+}
+
 pub fn fields(kind: &str) -> &'static [FieldSpec] {
     match kind {
         "telegram" => &TELEGRAM,
@@ -336,6 +342,7 @@ fn client() -> anyhow::Result<reqwest::Client> {
     Ok(reqwest::Client::builder()
         .user_agent(USER_AGENT)
         .timeout(Duration::from_secs(10))
+        .redirect(crate::services::address_guard::redirect_policy(3))
         .dns_resolver(Arc::new(crate::services::address_guard::GuardedResolver))
         .build()?)
 }
