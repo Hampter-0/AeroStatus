@@ -64,6 +64,13 @@ export interface PublicServiceDetail extends PublicService {
 export async function getPublicStatus(withUptime: boolean = false): Promise<PublicStatus> {
   const [services, uptimes, incidents, maintenance] = await Promise.all([getStatus(), when(withUptime, getUptimes), getIncidents(), getAllMaintenance()])
 
+  const underMaintenance: string[] = []
+  for (const item of maintenance) {
+    if (item.status === 'in_progress') {
+      underMaintenance.push(...(item.affected_services || []))
+    }
+  }
+
   const publicServices: PublicService[] = []
   let lastChecked: string | null = null
   let anyOffline = false
@@ -75,7 +82,9 @@ export async function getPublicStatus(withUptime: boolean = false): Promise<Publ
       status = 'online'
     } else if (service.status === 'offline') {
       status = 'offline'
-      anyOffline = true
+      if (!underMaintenance.includes(service.id)) {
+        anyOffline = true
+      }
     }
     if (service.checked_at && (lastChecked === null || service.checked_at > lastChecked)) {
       lastChecked = service.checked_at

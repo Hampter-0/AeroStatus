@@ -2,7 +2,6 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
 use chrono::{DateTime, Duration, NaiveDate, Utc};
-use deadpool_redis::redis::AsyncCommands;
 use serde::{Deserialize, Serialize};
 
 use super::services::{check_group, new_push_token, remove, save_order, set_paused, unique_id};
@@ -147,13 +146,8 @@ async fn forget_cache(state: &AppState, id: &str) {
     if let Err(e) = crate::db::delete_daily_statuses(&state.redis, id).await {
         tracing::warn!("Could not clear the cached days of {id}: {e}");
     }
-    if let Ok(mut conn) = state.redis.get().await {
-        let mut keys = Vec::new();
-        for range in ["day", "week", "month"] {
-            keys.push(format!("response-times:{range}:{id}"));
-            keys.push(format!("response-times:{range}:all"));
-        }
-        let _: Result<(), _> = conn.del(keys).await;
+    if let Err(e) = crate::db::forget_service(&state.redis, id).await {
+        tracing::warn!("Could not clear the cached figures of {id}: {e}");
     }
 }
 

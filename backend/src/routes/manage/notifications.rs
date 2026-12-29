@@ -441,6 +441,14 @@ pub async fn save_push(
         .as_ref()
         .map(|channel| channel.secrets.clone())
         .unwrap_or_default();
+    // A saved token was given for one server and is never sent to another.
+    let moved = saved.as_ref().is_some_and(|channel| {
+        notifications::fields(kind).iter().any(|spec| {
+            let value = body.values.get(spec.id).map(|value| value.trim());
+            notifications::is_address(spec)
+                && channel.get(spec.id).unwrap_or("") != value.unwrap_or("")
+        })
+    });
     let mut changed = Vec::new();
     for spec in notifications::fields(kind) {
         let value = body
@@ -449,6 +457,12 @@ pub async fn save_push(
             .map(|value| value.trim().to_string())
             .unwrap_or_default();
         if spec.secret && value.is_empty() {
+            if moved && secrets.remove(spec.id).is_some() && spec.required {
+                return Err(ApiError::BadRequest(format!(
+                    "The server changed, so fill in the {} again",
+                    spec.label.to_lowercase()
+                )));
+            }
             if spec.required && !secrets.contains_key(spec.id) {
                 return Err(ApiError::BadRequest(format!("Fill in {}", spec.label)));
             }

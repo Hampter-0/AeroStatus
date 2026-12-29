@@ -150,12 +150,12 @@ fn to_utc(local: NaiveDateTime, tz: Tz) -> Option<DateTime<Utc>> {
     }
 }
 
-/// The same day of the month `months` later, or the last day when that month
-/// is shorter.
-fn add_months(local: NaiveDateTime, months: u32) -> Option<NaiveDateTime> {
+/// Day `day` of the month `months` later, or the last day when that month is
+/// shorter.
+fn add_months(local: NaiveDateTime, months: u32, day: u32) -> Option<NaiveDateTime> {
     let total = local.year() * 12 + local.month0() as i32 + months as i32;
     let (year, month) = (total.div_euclid(12), total.rem_euclid(12) as u32 + 1);
-    let mut day = local.day();
+    let mut day = day;
     loop {
         if let Some(date) = NaiveDate::from_ymd_opt(year, month, day) {
             return Some(date.and_time(local.time()));
@@ -169,12 +169,15 @@ fn add_months(local: NaiveDateTime, months: u32) -> Option<NaiveDateTime> {
 
 /// When the next window starts: the first time after `start` that is also
 /// after `not_before`, so windows missed while the server was off are skipped.
+/// `day` is the day of the month a monthly series is on, without one it is the
+/// day of `start`.
 pub fn next_start(
     kind: &str,
     cron: Option<&str>,
     tz: Tz,
     start: DateTime<Utc>,
     not_before: DateTime<Utc>,
+    day: Option<u32>,
 ) -> Option<DateTime<Utc>> {
     let local = start.with_timezone(&tz).naive_local();
     match kind {
@@ -188,8 +191,9 @@ pub fn next_start(
             None
         }
         "monthly" => {
+            let day = day.unwrap_or(local.day());
             for months in 1..=240 {
-                let time = to_utc(add_months(local, months)?, tz)?;
+                let time = to_utc(add_months(local, months, day)?, tz)?;
                 if time > not_before {
                     return Some(time);
                 }
@@ -218,7 +222,7 @@ mod tests {
         let tz: Tz = "Europe/Amsterdam".parse().unwrap();
         // Sunday 22 March 2026 02:30 CET; a week later it is summer time.
         let start = utc("2026-03-22T01:30:00Z");
-        let next = next_start("weekly", None, tz, start, start).unwrap();
+        let next = next_start("weekly", None, tz, start, start, None).unwrap();
         assert_eq!(next, utc("2026-03-29T01:30:00Z") + Duration::hours(0));
         let local = next.with_timezone(&tz);
         assert_eq!(local.format("%H:%M").to_string(), "03:30");
@@ -228,15 +232,24 @@ mod tests {
     fn monthly_uses_last_day_of_short_months() {
         let tz: Tz = "UTC".parse().unwrap();
         let start = utc("2026-01-31T02:00:00Z");
-        let next = next_start("monthly", None, tz, start, start).unwrap();
+        let next = next_start("monthly", None, tz, start, start, None).unwrap();
         assert_eq!(next, utc("2026-02-28T02:00:00Z"));
+    }
+
+    #[test]
+    fn monthly_returns_to_its_own_day() {
+        let tz: Tz = "UTC".parse().unwrap();
+        let start = utc("2026-02-28T02:00:00Z");
+        let next = next_start("monthly", None, tz, start, start, Some(31)).unwrap();
+        assert_eq!(next, utc("2026-03-31T02:00:00Z"));
     }
 
     #[test]
     fn skips_windows_in_the_past() {
         let tz: Tz = "UTC".parse().unwrap();
         let start = utc("2026-01-01T02:00:00Z");
-        let next = next_start("weekly", None, tz, start, utc("2026-01-20T00:00:00Z")).unwrap();
+        let next =
+            next_start("weekly", None, tz, start, utc("2026-01-20T00:00:00Z"), None).unwrap();
         assert_eq!(next, utc("2026-01-22T02:00:00Z"));
     }
 
@@ -245,10 +258,10 @@ mod tests {
         let tz: Tz = "UTC".parse().unwrap();
         // 03:00 on Sundays.
         let start = utc("2026-12-15T10:00:00Z");
-        let next = next_start("cron", Some("0 3 * * 0"), tz, start, start).unwrap();
+        let next = next_start("cron", Some("0 3 * * 0"), tz, start, start, None).unwrap();
         assert_eq!(next, utc("2026-12-20T03:00:00Z"));
         // Every 15 minutes.
-        let next = next_start("cron", Some("*/15 * * * *"), tz, start, start).unwrap();
+        let next = next_start("cron", Some("*/15 * * * *"), tz, start, start, None).unwrap();
         assert_eq!(next, utc("2026-12-15T10:15:00Z"));
     }
 

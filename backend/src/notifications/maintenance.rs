@@ -1,6 +1,7 @@
 //! Messages when planned maintenance starts and ends.
 
 use super::*;
+use chrono::Datelike;
 
 #[derive(sqlx::FromRow)]
 pub(super) struct MaintenanceRow {
@@ -149,6 +150,7 @@ struct RepeatRow {
     repeat_kind: String,
     repeat_cron: Option<String>,
     repeat_timezone: Option<String>,
+    repeat_day: Option<i32>,
 }
 
 impl RepeatRow {
@@ -172,7 +174,7 @@ pub(super) async fn plan_next_windows(db: &PgPool) -> anyhow::Result<()> {
     let due: Vec<RepeatRow> = sqlx::query_as(
         r#"
         SELECT id, title, description, affected_services, scheduled_start, scheduled_end,
-            planned_start, planned_end, repeat_kind, repeat_cron, repeat_timezone
+            planned_start, planned_end, repeat_kind, repeat_cron, repeat_timezone, repeat_day
         FROM maintenance
         WHERE repeat_kind IS NOT NULL AND scheduled_end <= now()
         FOR UPDATE SKIP LOCKED
@@ -192,12 +194,19 @@ pub(super) async fn plan_next_windows(db: &PgPool) -> anyhow::Result<()> {
             .execute(&mut *tx)
             .await?;
         let (planned_start, length) = row.planned();
+        // Kept from the first window on, so the 31st comes back after February.
+        let day = match (row.repeat_day, row.repeat_kind.as_str()) {
+            (Some(day), "monthly") => Some(day as u32),
+            (None, "monthly") => Some(planned_start.with_timezone(&tz).day()),
+            _ => None,
+        };
         let Some(start) = crate::services::maintenance_repeat::next_start(
             &row.repeat_kind,
             row.repeat_cron.as_deref(),
             tz,
             planned_start,
             Utc::now(),
+            day,
         ) else {
             tracing::warn!(
                 "Recurring maintenance {} has no next time, it stops",
@@ -209,8 +218,8 @@ pub(super) async fn plan_next_windows(db: &PgPool) -> anyhow::Result<()> {
         let (id,): (i64,) = sqlx::query_as(
             r#"
             INSERT INTO maintenance (title, description, status, affected_services, scheduled_start, scheduled_end,
-                repeat_kind, repeat_cron, repeat_timezone)
-            VALUES ($1, $2, 'scheduled', $3, $4, $5, $6, $7, $8)
+                repeat_kind, repeat_cron, repeat_timezone, repeat_day)
+            VALUES ($1, $2, 'scheduled', $3, $4, $5, $6, $7, $8, $9)
             RETURNING id
             "#,
         )
@@ -222,6 +231,7 @@ pub(super) async fn plan_next_windows(db: &PgPool) -> anyhow::Result<()> {
         .bind(&row.repeat_kind)
         .bind(&row.repeat_cron)
         .bind(&row.repeat_timezone)
+        .bind(day.map(|day| day as i32))
         .fetch_one(&mut *tx)
         .await?;
         sqlx::query("INSERT INTO maintenance_updates (maintenance_id, status, message) VALUES ($1, 'scheduled', 'Maintenance has been scheduled.')")
@@ -275,6 +285,7 @@ mod tests {
             repeat_kind: "weekly".into(),
             repeat_cron: None,
             repeat_timezone: None,
+            repeat_day: None,
         }
     }
 

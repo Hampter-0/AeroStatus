@@ -165,7 +165,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         })}
       </nav>
 
-      {activeTab === 'general' && <GeneralTab settings={settings} defaults={defaults} isAdmin={user.is_admin} seenIp={seenIp} privatePage={privatePage} />}
+      {activeTab === 'general' && <GeneralTab settings={settings} defaults={defaults} isAdmin={user.is_admin} canCode={can(user, 'settings.code')} seenIp={seenIp} privatePage={privatePage} />}
 
       {activeTab === 'appearance' && <AppearanceTab settings={settings} defaults={defaults} logoPreview={logoPreview} faviconPreview={faviconPreview} codeThemes={codeThemes} />}
 

@@ -95,8 +95,11 @@ pub struct ServiceStatus {
     hidden: bool,
 }
 
-pub async fn get(State(state): State<AppState>, scope: Scope) -> Json<Vec<ServiceStatus>> {
-    Json(load(&state.db, &scope).await)
+pub async fn get(
+    State(state): State<AppState>,
+    scope: Scope,
+) -> Result<Json<Vec<ServiceStatus>>, crate::error::ApiError> {
+    Ok(Json(load(&state.db, &scope).await?))
 }
 
 /// Every service, also those hidden from the status page, for the panel.
@@ -105,10 +108,10 @@ pub async fn get_all(
     user: crate::auth::CurrentUser,
 ) -> Result<Json<Vec<ServiceStatus>>, crate::error::ApiError> {
     user.require("services.view")?;
-    Ok(Json(load(&state.db, &Scope::Everything).await))
+    Ok(Json(load(&state.db, &Scope::Everything).await?))
 }
 
-async fn load(db: &sqlx::PgPool, scope: &Scope) -> Vec<ServiceStatus> {
+async fn load(db: &sqlx::PgPool, scope: &Scope) -> sqlx::Result<Vec<ServiceStatus>> {
     let panel = matches!(scope, Scope::Everything);
     let mut services: Vec<ServiceStatus> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         r#"
@@ -121,7 +124,7 @@ async fn load(db: &sqlx::PgPool, scope: &Scope) -> Vec<ServiceStatus> {
             s.paused_at IS NOT NULL AS paused,
             m.response_time AS response_time_ms,
             m.checked_at,
-            (s.paused_at IS NULL AND m.checked_at < now() - make_interval(secs => s.check_interval_seconds * 3 + 120)) IS TRUE AS stale,
+            (s.paused_at IS NULL AND s.check_type <> 'alert' AND m.checked_at < now() - make_interval(secs => s.check_interval_seconds * 3 + 120)) IS TRUE AS stale,
             s.slow_ms,
             s.slow_limit_ms,
             s.description,
@@ -149,16 +152,12 @@ async fn load(db: &sqlx::PgPool, scope: &Scope) -> Vec<ServiceStatus> {
     )))
     .bind(panel)
     .fetch_all(db)
-    .await
-    .unwrap_or_else(|e| {
-        tracing::error!("The status of the services could not be loaded: {e}");
-        Vec::new()
-    });
+    .await?;
     for service in &mut services {
         let figures = service.figures.as_ref().map(|figures| &figures.0);
         service.server = ServerSummary::new(&service.public_figures, figures);
     }
-    services
+    Ok(services)
 }
 
 #[cfg(test)]

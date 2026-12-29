@@ -210,6 +210,8 @@ pub async fn update(
             end_notified = end_notified AND $5 <= now(),
             planned_start = CASE WHEN date_trunc('minute', scheduled_start) = date_trunc('minute', $4) THEN planned_start END,
             planned_end = CASE WHEN date_trunc('minute', scheduled_end) = date_trunc('minute', $5) THEN planned_end END,
+            repeat_day = CASE WHEN date_trunc('minute', scheduled_start) = date_trunc('minute', $4)
+                AND repeat_kind = $7 AND repeat_timezone = $9 THEN repeat_day END,
             repeat_kind = $7, repeat_cron = $8, repeat_timezone = $9
         WHERE id = $6
         "#,

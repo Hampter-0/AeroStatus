@@ -9,12 +9,14 @@ export default function GeneralTab({
   settings,
   defaults,
   isAdmin,
+  canCode,
   seenIp,
   privatePage,
 }: {
   settings: ManageSettings
   defaults: SiteConfig
   isAdmin: boolean
+  canCode: boolean
   seenIp: string | null
   privatePage: { enabled: boolean; has_password: boolean } | null
 }) {
@@ -104,10 +106,12 @@ export default function GeneralTab({
           <PrivatePageForm key={String(privatePage.enabled) + '|' + String(privatePage.has_password)} enabled={privatePage.enabled} hasPassword={privatePage.has_password} />
         </section>
       )}
-      <section className="manage-panel">
-        <h2>Visitor statistics</h2>
-        <AnalyticsForm key={value(settings, 'analytics_provider') + '|' + value(settings, 'analytics_id') + '|' + value(settings, 'analytics_url')} provider={value(settings, 'analytics_provider')} id={value(settings, 'analytics_id')} url={value(settings, 'analytics_url')} />
-      </section>
+      {canCode && (
+        <section className="manage-panel">
+          <h2>Visitor statistics</h2>
+          <AnalyticsForm key={value(settings, 'analytics_provider') + '|' + value(settings, 'analytics_id') + '|' + value(settings, 'analytics_url')} provider={value(settings, 'analytics_provider')} id={value(settings, 'analytics_id')} url={value(settings, 'analytics_url')} />
+        </section>
+      )}
       <section className="manage-panel">
         <h2>Reverse proxy</h2>
         <TrustedProxiesForm saved={value(settings, 'trusted_proxies')} seenIp={seenIp} isAdmin={isAdmin} />

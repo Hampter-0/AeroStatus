@@ -4,6 +4,38 @@ What changed in each release. The GitHub release for a version shows its section
 
 Add a section per release, newest first, with the version as the heading (`## 1.2.3`). Use `###` headings inside it, for example New, Fixes and Changes.
 
+## 0.48.1
+
+The last round of fixes and checks before 1.0.
+
+### Security
+
+- **Invite links are no longer in the delivery log.** Someone who could read the log could use an invite meant for someone else. The invite emails already in it are removed. Withdraw open invites under **Users** and send them again if more people can read your log. Backups made before this update still contain them.
+- **Saved passwords and tokens stay with their server.** When the server in the address or the proxy of a service changes, or the server of a notification channel, you enter the password or token again.
+- **Visitor statistics need the Custom code permission**, because the script runs for every visitor. Before, the General permission was enough.
+- **Private status pages** are never kept by a cache in front of AeroStatus, and many password tries at the same time no longer get past the limit.
+- The password page of a private status page could send someone to another website with a specially made link.
+- The panel no longer gives response times to people who can't view services.
+
+### Fixes
+
+- **CPU and network came and went on servers that are checked every hour or less often.** A check that ran a moment late had no figures. Now they are always there from the second check on.
+- **Maintenance now really pauses slow warnings and server limits**, and the metric for running maintenance counts it.
+- **Alert webhooks**: a service that is down counts as down until the alert is resolved, and it no longer shows as out of date when no alerts come in.
+- **Monthly maintenance on the 29th, 30th or 31st** goes back to that day after a short month.
+- **The status API, badges and link previews** say maintenance instead of outage when only services under maintenance are down, like the status page does.
+- The response time graph on the status page updates by itself.
+- "Last checked" on an extra status page only looks at the services of that page.
+- The uptime history keeps working when Redis is away for a moment.
+- Clearing the check history of a service also clears its graphs right away.
+- The page to stop email updates says so when it didn't work.
+- An invite that could not be emailed now says so, so you can copy the link.
+- Emails use the right colour for the Hampternom theme.
+
+### Good to know
+
+- The old names from before 0.48.0 keep working in every 1.x version and go away in 2.0. See [what stays the same in 1.x](https://aerostatus.nl/docs/guide/updating#what-stays-the-same-in-1-x).
+
 ## 0.48.0
 
 **AeroStat is now called AeroStatus**, like its address aerostatus.nl. You don't have to do anything. Update like always, and your data, sign-ins, API keys and settings stay.

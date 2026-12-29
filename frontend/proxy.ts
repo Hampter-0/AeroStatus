@@ -149,6 +149,7 @@ export async function proxy(request: NextRequest) {
   if (access === 200) {
     const response = forward()
     response.headers.set('X-Robots-Tag', 'noindex, nofollow')
+    response.headers.set('Cache-Control', 'private, no-store')
     return response
   }
   if (access !== 401) {

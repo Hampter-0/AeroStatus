@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { usePageBase } from '@/components/PageBase'
 import { useLive } from '@/lib/live'
 import { currentTimeMs, formatAgo } from '@/lib/time'
 
@@ -8,10 +9,11 @@ const TICK_MS = 1000
 
 /** "Last checked 2 minutes ago", kept current by the checks the live stream reports. */
 export default function LastChecked({ checkedAt, renderedAt }: { checkedAt: string; renderedAt: number }) {
+  const base = usePageBase()
   const [now, setNow] = useState(renderedAt)
   const [heard, setHeard] = useState('')
 
-  useLive('/api/live', function (type, data) {
+  useLive(base + '/api/live', function (type, data) {
     if (type !== 'check') {
       return
     }

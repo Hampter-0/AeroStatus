@@ -116,7 +116,7 @@ pub static PERMISSION_GROUPS: &[PermissionGroup] = &[
             perm(
                 "settings.code",
                 "Custom code",
-                "Your own CSS, HTML and JavaScript on the public status page. JavaScript runs for every visitor, so only give this to people you trust completely.",
+                "Your own CSS, HTML and JavaScript on the public status page, and visitor statistics. JavaScript runs for every visitor, so only give this to people you trust completely.",
                 None,
             ),
             perm("settings.notifications", "Notifications", "Discord, Slack, Telegram and the other channels, which events they get and the message templates.", None),

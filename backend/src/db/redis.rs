@@ -86,11 +86,20 @@ pub async fn delete_matching(pool: &Pool, pattern: &str) -> anyhow::Result<usize
     }
 }
 
+/// Drops everything that is cached with this service in it, on every page.
+pub async fn forget_service(pool: &Pool, service_id: &str) -> anyhow::Result<()> {
+    delete_matching(pool, &format!("uptime-stats:{service_id}")).await?;
+    delete_matching(pool, "uptime-summary:*").await?;
+    delete_matching(pool, &format!("response-times:*:{service_id}")).await?;
+    delete_matching(pool, "response-times:*:all").await?;
+    Ok(())
+}
+
 /// Drops the cached uptime days and response times. The caller rebuilds the
 /// days, response times fill in again on the next request.
 pub async fn clear_cache(pool: &Pool) -> anyhow::Result<usize> {
     Ok(delete_matching(pool, "uptime:*").await?
         + delete_matching(pool, "uptime-stats:*").await?
-        + delete_matching(pool, "uptime-summary").await?
+        + delete_matching(pool, "uptime-summary:*").await?
         + delete_matching(pool, "response-times:*").await?)
 }

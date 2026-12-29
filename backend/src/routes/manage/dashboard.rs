@@ -66,10 +66,12 @@ pub async fn get(
         .map_err(|e| ApiError::Internal(e.into()))?;
     let first_hour = current_hour - Duration::hours(HOURS - 1);
 
-    let services: Vec<(String,)> =
-        sqlx::query_as("SELECT id FROM services ORDER BY sort_order, name")
+    let mut services: Vec<(String,)> = Vec::new();
+    if user.has("services.view") {
+        services = sqlx::query_as("SELECT id FROM services ORDER BY sort_order, name")
             .fetch_all(&state.db)
             .await?;
+    }
 
     // Only online checks count: a timeout says nothing about speed.
     let rows: Vec<HourRow> = sqlx::query_as(
@@ -124,12 +126,12 @@ pub async fn get(
                 m.status,
                 m.checked_at,
                 LEAD(m.checked_at) OVER (PARTITION BY m.service_id ORDER BY m.checked_at) AS next_at,
-                s.check_interval_seconds
+                CASE WHEN s.check_type <> 'alert' THEN s.check_interval_seconds END AS longest
             FROM metrics m
             JOIN services s ON s.id = m.service_id
             WHERE m.checked_at >= now() - make_interval(days => $1)
         )
-        SELECT SUM(LEAST(EXTRACT(EPOCH FROM (COALESCE(next_at, now()) - checked_at)), check_interval_seconds))::bigint
+        SELECT SUM(LEAST(EXTRACT(EPOCH FROM (COALESCE(next_at, now()) - checked_at)), longest))::bigint
         FROM checks
         WHERE status = 'offline'
         "#,
